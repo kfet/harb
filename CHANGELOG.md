@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **FreshRSS `/api/greader.php` compatibility prefix.** harb serves the
+  Google Reader API at the root of its origin, which is where clients
+  like Reeder Classic and NetNewsWire look. Clients that assume the
+  server is FreshRSS instead append its PHP entry point — **Unread**
+  does this — and so 404'd against a bare harb, unable to add the
+  account at all. Every route is now also reachable under
+  `/api/greader.php/...`, and the bare `GET /api/greader.php` that
+  clients use as a validation probe answers a flat `200` (a redirect
+  there is rejected by Unread with "responded with a redirect").
+
+  This is a **compatibility shim and nothing more**
+  (`internal/reader/greadercompat.go`): it rewrites the path and hands
+  off to the ordinary routes, so authentication and every response are
+  identical to the root path. No reverse-proxy configuration is needed
+  any more. Point the client at the site root — it appends the prefix
+  itself.
+
 ## [0.21.2] - 2026-09-07
 
 ### Security

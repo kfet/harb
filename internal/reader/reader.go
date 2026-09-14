@@ -103,7 +103,11 @@ func (s *Server) Routes(mux *http.ServeMux) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return gzipMiddleware(h)
+	// greaderCompat sits outside the router so the FreshRSS
+	// `/api/greader.php` prefix is gone before anything else inspects
+	// the path — including the raw-path stream/contents check above. See
+	// greadercompat.go; it is a compatibility shim, not API surface.
+	return gzipMiddleware(greaderCompat(h))
 }
 
 // requireAuth wraps a handler with ClientLogin token verification.

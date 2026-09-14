@@ -39,6 +39,15 @@ DB, single-user-first, stdlib-leaning Go.
   - `/reader/api/0/edit-tag`
   - `/reader/api/0/mark-all-as-read`
   - `/reader/api/0/unread-count`
+  - Every route above is *also* served under the FreshRSS entry-point
+    prefix `/api/greader.php/...`, plus a flat `200` on the bare
+    `/api/greader.php` probe. This is a **compatibility shim for
+    clients that assume FreshRSS** (Unread hard-codes the path), lives
+    alone in `internal/reader/greadercompat.go`, and only rewrites
+    paths onto the routes above. Nothing that changes behaviour — auth,
+    storage, protocol — may be added there; if a change would give a
+    prefixed client something a root-path client cannot get, it belongs
+    in `reader.go`.
 - **Web UI**: htmx + server-rendered templates from `embed.FS`,
   themeable via a config-dir overrides directory. Cookie-session auth,
   separate from the Reader API token path.
