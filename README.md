@@ -130,71 +130,37 @@ and as `harbVersion` on `/reader/api/0/user-info`.
 If you'd rather hand-roll the config, `harb hashpass <password>`
 prints a hash you can drop into `<data-dir>/config.json` by hand.
 
-### Behind a reverse proxy: the `/api/greader.php` prefix
+### FreshRSS clients and the `/api/greader.php` prefix
 
 harb serves the Google Reader API at the **root** of its origin
-(`/accounts/ClientLogin`, `/reader/api/0/…`). Some clients — Reeder
-Classic, NetNewsWire — talk to that directly and need no extra setup.
+(`/accounts/ClientLogin`, `/reader/api/0/...`). Reeder Classic and
+NetNewsWire talk to that directly.
 
-Others assume the server is FreshRSS and hard-code FreshRSS's PHP entry
-point, appending `/api/greader.php` to whatever base URL you give them.
-**Unread** does this. Against a bare harb they get `404` and refuse to
-add the account.
+Other clients assume the server is FreshRSS and hard-code FreshRSS's PHP
+entry point, appending `/api/greader.php` to whatever base URL you give
+them. **Unread** does this. harb therefore answers to that prefix too:
+every endpoint is reachable at both `/reader/api/0/...` and
+`/api/greader.php/reader/api/0/...`, and the bare `GET
+/api/greader.php` that clients use as a validation probe returns a flat
+`200`.
 
-Two further details make this fiddly:
+This is a **compatibility layer only** — see the header comment in
+`internal/reader/greadercompat.go`. It rewrites the path and dispatches
+to the ordinary routes; authentication, responses and behaviour are
+identical to the root path, and it grants a prefixed client nothing a
+root-path client cannot get.
 
-- Unread first probes the **bare** `GET /api/greader.php`, with no
-  sub-path. A prefix rule that only matches `/api/greader.php/*` will
-  still 404 that probe.
-- That probe must not redirect. Proxying it to harb's `/` yields a
-  `303` to the login page, and Unread reports *"unable to validate,
-  <host> responded with a redirect"*. It needs a flat `200`.
-
-A Caddy site block that satisfies all of it:
-
-```caddy
-harb.example.com {
-    route {
-        @greader_root path /api/greader.php /api/greader.php/
-        handle @greader_root {
-            respond "OK" 200
-        }
-        handle /api/greader.php* {
-            uri strip_prefix /api/greader.php
-            reverse_proxy localhost:8088
-        }
-        handle {
-            reverse_proxy localhost:8088
-        }
-    }
-}
-```
-
-The `route` wrapper matters: without it Caddy reorders `handle`
-directives by path-matcher specificity and the bare-path rule can lose
-to the prefix rule.
-
-Verify — the first two are the probe, the rest mean "reached harb,
-wants credentials", which is success:
-
-```bash
-curl -so /dev/null -w '%{http_code}\n' https://harb.example.com/api/greader.php                          # 200
-curl -so /dev/null -w '%{http_code}\n' https://harb.example.com/api/greader.php/                         # 200
-curl -so /dev/null -w '%{http_code}\n' https://harb.example.com/api/greader.php/accounts/ClientLogin     # 401
-curl -so /dev/null -w '%{http_code}\n' https://harb.example.com/api/greader.php/reader/api/0/user-info   # 401
-```
-
-In the client, set the account type to **FreshRSS** and the URL to the
+In the client: set the account type to **FreshRSS** and the URL to your
 site root (`https://harb.example.com`) — not the `/api/greader.php`
-path, which the client appends itself. After a failed attempt, delete
-and re-add the account so the cached probe result is dropped.
+path, which the client appends itself. **No reverse-proxy rewrite is
+required.**
 
-harb's access log records the client's User-Agent and the exact path,
-which is the fastest way to see what a misbehaving client actually
-asked for:
+If a client still refuses, harb's access log records the User-Agent and
+the exact path it asked for, which is the fastest way to see what it
+actually wants:
 
 ```text
-access method=GET path="/api/greader.php" status=404 ua="Unread%202/500055 …"
+access method=GET path="/api/greader.php" status=200 ua="Unread%202/500055 ..."
 ```
 
 ### Passkeys (WebAuthn)
