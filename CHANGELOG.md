@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-09-14
+
 ### Added
 
 - **FreshRSS `/api/greader.php` compatibility prefix.** harb serves the
