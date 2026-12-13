@@ -108,21 +108,19 @@ github.com/kfet/harb/internal/poll/enrich.go:113\.16,115\.3
 # - remapStateLog non-ErrNotExist open error (560) and scanner error (590-595):
 #   the ErrNotExist arm + happy/drop paths ARE tested; these are the same
 #   defensive I/O branches as the covered migrateStateLog equivalents.
-github.com/kfet/harb/internal/store/idmigrate.go:125\.58,127\.4
-github.com/kfet/harb/internal/store/idmigrate.go:246\.86,249\.3
-github.com/kfet/harb/internal/store/idmigrate.go:258\.83,260\.3
-github.com/kfet/harb/internal/store/idmigrate.go:261\.83,263\.3
-github.com/kfet/harb/internal/store/idmigrate.go:277\.53,279\.4
-github.com/kfet/harb/internal/store/idmigrate.go:285\.104,287\.3
-github.com/kfet/harb/internal/store/idmigrate.go:288\.107,290\.3
-github.com/kfet/harb/internal/store/idmigrate.go:354\.18,356\.5
-github.com/kfet/harb/internal/store/idmigrate.go:391\.37,393\.4
-github.com/kfet/harb/internal/store/idmigrate.go:498\.17,500\.4
-github.com/kfet/harb/internal/store/idmigrate.go:515\.2,515\.19
-github.com/kfet/harb/internal/store/idmigrate.go:525\.16,527\.3
-github.com/kfet/harb/internal/store/idmigrate.go:560\.3,560\.13
-github.com/kfet/harb/internal/store/idmigrate.go:590\.33,592\.3
-github.com/kfet/harb/internal/store/idmigrate.go:593\.14,595\.3
+github.com/kfet/harb/internal/store/idmigrate.go:126\.58,128\.4
+github.com/kfet/harb/internal/store/idmigrate.go:281\.86,284\.3
+github.com/kfet/harb/internal/store/idmigrate.go:293\.83,295\.3
+github.com/kfet/harb/internal/store/idmigrate.go:296\.83,298\.3
+github.com/kfet/harb/internal/store/idmigrate.go:312\.53,314\.4
+github.com/kfet/harb/internal/store/idmigrate.go:320\.104,322\.3
+github.com/kfet/harb/internal/store/idmigrate.go:323\.107,325\.3
+github.com/kfet/harb/internal/store/idmigrate.go:389\.18,391\.5
+github.com/kfet/harb/internal/store/idmigrate.go:426\.37,428\.4
+github.com/kfet/harb/internal/store/idmigrate.go:533\.17,535\.4
+github.com/kfet/harb/internal/store/idmigrate.go:568\.16,570\.3
+github.com/kfet/harb/internal/store/idmigrate.go:633\.33,635\.3
+github.com/kfet/harb/internal/store/idmigrate.go:636\.14,638\.3
 
 # saveStickyGUIDs marshal (509): json.Marshal of a sorted []string never errors.
-github.com/kfet/harb/internal/store/store.go:509\.16,511\.3
+github.com/kfet/harb/internal/store/store.go:543\.16,545\.3
