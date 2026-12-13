@@ -2,6 +2,7 @@ package store
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +15,7 @@ import (
 // identityMigrationVersion tags the one-time sticky-identity migration. The
 // marker file records it so a completed real migration is a no-op on re-run
 // (version-gated). Bump only if the migration logic itself must run again.
-const identityMigrationVersion = "0.19.0"
+const identityMigrationVersion = "0.23.0"
 
 // identityMarkerName is the per-data-dir marker written after a successful real
 // migration.
@@ -205,6 +206,40 @@ func MigrateIdentity(dir string, dryRun bool) (*IdentityReport, error) {
 				entries[i].e.Title, entries[i].e.Published, g != "" && sticky[g])
 			rep.HashRemap[entries[i].oldHash] = entries[i].newHash
 			byNew[entries[i].newHash] = append(byNew[entries[i].newHash], entries[i])
+		}
+
+		// URL-alias collapse: host/fragment variants of one URL guid (see
+		// URLAliasKey) fold onto the hash of the earliest-fetched member, so
+		// the oldest Reader item id survives and read state follows it.
+		aliasRep := map[string]*migEntry{}
+		for i := range entries {
+			m := &entries[i]
+			if sticky[NormalizeGUID(strings.TrimSpace(m.e.GUID))] {
+				continue
+			}
+			k := URLAliasKey(m.e.GUID)
+			if k == "" {
+				continue
+			}
+			r, ok := aliasRep[k]
+			if !ok || m.e.FetchedAt.Before(r.e.FetchedAt) ||
+				(m.e.FetchedAt.Equal(r.e.FetchedAt) && m.newHash < r.newHash) {
+				aliasRep[k] = m
+			}
+		}
+		if len(aliasRep) > 0 {
+			repHash := map[string]string{}
+			for k, r := range aliasRep {
+				repHash[k] = r.newHash
+			}
+			byNew = map[string][]migEntry{}
+			for i := range entries {
+				if k := URLAliasKey(entries[i].e.GUID); k != "" && !sticky[NormalizeGUID(strings.TrimSpace(entries[i].e.GUID))] {
+					entries[i].newHash = repHash[k]
+				}
+				rep.HashRemap[entries[i].oldHash] = entries[i].newHash
+				byNew[entries[i].newHash] = append(byNew[entries[i].newHash], entries[i])
+			}
 		}
 
 		survivors[fh] = map[string]*migEntry{}
@@ -505,9 +540,17 @@ func assertStatePreserved(live map[string]bool, remap map[string]string, survivo
 // identityMarkerPresent reports whether the sticky-identity migration has
 // already run on this data dir.
 func identityMarkerPresent(dir string) (bool, error) {
-	_, err := os.Stat(filepath.Join(dir, identityMarkerName))
+	data, err := os.ReadFile(filepath.Join(dir, identityMarkerName))
 	if err == nil {
-		return true, nil
+		var m struct {
+			Version string `json:"version"`
+		}
+		// An older marker (or an unreadable one) does not gate a newer
+		// migration: the recompute is idempotent, so re-running is safe.
+		if json.Unmarshal(data, &m) != nil {
+			return false, nil
+		}
+		return m.Version == identityMigrationVersion, nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil

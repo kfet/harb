@@ -464,7 +464,41 @@ func (s *Store) AssignEntryHashesForFeed(feedHash string, entries []Entry) error
 		}
 	}
 	assignWithReused(entries, sticky)
+	s.applyURLAliases(feedHash, entries, sticky)
 	return nil
+}
+
+// applyURLAliases maps an incoming entry whose URL guid is a host/fragment
+// variant of an entry already indexed for this feed (same URLAliasKey) onto
+// that entry's hash, so AppendEntries treats it as known instead of storing
+// a duplicate. Within the batch the first variant claims the key. Sticky
+// (D4) guids are skipped: their identity deliberately includes the link.
+func (s *Store) applyURLAliases(feedHash string, entries []Entry, sticky map[string]bool) {
+	alias := map[string]string{}
+	for _, e := range s.IndexedEntries(feedHash) {
+		if sticky[NormalizeGUID(strings.TrimSpace(e.GUID))] {
+			continue
+		}
+		if k := URLAliasKey(e.GUID); k != "" {
+			if _, ok := alias[k]; !ok {
+				alias[k] = e.Hash
+			}
+		}
+	}
+	for i := range entries {
+		if sticky[NormalizeGUID(strings.TrimSpace(entries[i].GUID))] {
+			continue
+		}
+		k := URLAliasKey(entries[i].GUID)
+		if k == "" {
+			continue
+		}
+		if h, ok := alias[k]; ok {
+			entries[i].Hash = h
+		} else {
+			alias[k] = entries[i].Hash
+		}
+	}
 }
 
 // stickyGUIDsPath is the per-feed sidecar holding the sticky reuse set: a JSON

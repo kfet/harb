@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-13
+
+### Fixed
+
+- **Duplicate articles when a feed changes the host or fragment of its URL
+  guids.** Penny Arcade serves one post as `www.`, `ext.` and
+  `dash.penny-arcade.com/...`; simonwillison.net toggles a
+  `#atom-everything` fragment. Each variant hashed to a new identity, so
+  the same article appeared two or three times. A new per-feed URL alias
+  key (registrable domain + path + query; no scheme, fragment or trailing
+  slash) now maps a variant onto the hash of the entry already stored.
+  The hash scheme and all issued Reader item ids are unchanged.
+- `harb migrate --identity` (now version 0.23.0) collapses existing
+  host/fragment duplicates onto the oldest entry and carries read/starred
+  state. An older-version marker no longer blocks the run.
+
 ## [0.22.0] - 2026-09-14
 
 ### Added
