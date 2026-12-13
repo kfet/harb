@@ -19,9 +19,12 @@ package store
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 const (
@@ -272,4 +275,37 @@ func isHex(s string) bool {
 		}
 	}
 	return true
+}
+
+// URLAliasKey returns a host-alias-insensitive key for an absolute http(s)
+// URL guid, or "" when the guid is not such a URL or has no path/query.
+//
+// Some publishers serve one article under several hosts of the same site over
+// time (Penny Arcade: www./ext./dash.penny-arcade.com) or add a tracking
+// fragment (simonwillison.net "#atom-everything"). The guid string changes, so
+// the D1 identity changes and the article is stored twice. The key folds the
+// host to its registrable domain (eTLD+1), drops scheme, fragment and a
+// trailing slash, and keeps path + query. It is NOT part of the entry hash —
+// the hash scheme (and every issued Reader item id) is unchanged. Callers use
+// it only to map a new variant onto the hash of an entry already stored for
+// the same feed (see Store.AssignEntryHashesForFeed and MigrateIdentity).
+func URLAliasKey(guid string) string {
+	g := NormalizeGUID(strings.TrimSpace(guid))
+	u, err := url.Parse(g)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		host = d
+	}
+	p := strings.TrimRight(u.EscapedPath(), "/")
+	if p == "" && u.RawQuery == "" {
+		return ""
+	}
+	k := host + p
+	if u.RawQuery != "" {
+		k += "?" + u.RawQuery
+	}
+	return k
 }
