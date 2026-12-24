@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Binary garbage as the article body for link-only items that point to
+  a PDF.** Link enrichment (Lobsters, HN, Reddit) parsed any response as
+  HTML, so a linked PDF's raw bytes became the entry body. Enrichment now
+  accepts only `text/html` / `application/xhtml+xml` (or a body that sniffs
+  as HTML when no Content-Type is sent); other types keep the feed's own
+  link-only body.
+
 ## [0.23.0] - 2026-12-13
 
 ### Fixed

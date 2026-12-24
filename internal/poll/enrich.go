@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -164,6 +165,9 @@ func fetchHTML(ctx context.Context, client *http.Client, ua, url string) []byte 
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
+	if !isHTMLContentType(resp.Header.Get("Content-Type")) {
+		return nil
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, enrichMaxBytes+1))
 	if err != nil {
 		return nil
@@ -171,7 +175,25 @@ func fetchHTML(ctx context.Context, client *http.Client, ua, url string) []byte 
 	if int64(len(body)) > enrichMaxBytes {
 		return nil
 	}
+	if ct := resp.Header.Get("Content-Type"); ct == "" && !strings.HasPrefix(http.DetectContentType(body), "text/html") {
+		return nil
+	}
 	return body
+}
+
+// isHTMLContentType reports whether a response Content-Type may hold an
+// HTML page. Linked PDFs, images and other binaries must never be parsed
+// as an article: their raw bytes would be stored as the entry body. An
+// empty Content-Type is allowed here and sniffed after the read.
+func isHTMLContentType(ct string) bool {
+	if ct == "" {
+		return true
+	}
+	mt, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		return false
+	}
+	return mt == "text/html" || mt == "application/xhtml+xml"
 }
 
 // fetchRichText fetches url and returns the largest .w-richtext block's
