@@ -80,10 +80,10 @@ github.com/kfet/harb/internal/poll/resolve/webflow.go:146\.16,148\.3
 # their input in a strings.Reader, so goquery.NewDocumentFromReader cannot
 # error (the reader never errors and html.Parse does not reject malformed
 # HTML). Same unreachable defensive branch as the resolver above.
-github.com/kfet/harb/internal/poll/enrich.go:203\.16,205\.3
-github.com/kfet/harb/internal/poll/enrich.go:220\.16,222\.3
-github.com/kfet/harb/internal/poll/enrich.go:305\.16,307\.3
-github.com/kfet/harb/internal/poll/enrich.go:113\.16,115\.3
+github.com/kfet/harb/internal/poll/enrich.go:225\.16,227\.3
+github.com/kfet/harb/internal/poll/enrich.go:242\.16,244\.3
+github.com/kfet/harb/internal/poll/enrich.go:327\.16,329\.3
+github.com/kfet/harb/internal/poll/enrich.go:114\.16,116\.3
 
 # Sticky-identity migration (idmigrate.go) + sticky sidecar (store.go):
 # defensive error returns and by-construction invariants. Every reachable

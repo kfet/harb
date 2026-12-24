@@ -66,6 +66,7 @@ func TestFetchRichText(t *testing.T) {
 	}
 	// Size cap exceeded.
 	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, strings.Repeat("a", enrichMaxBytes+1024))
 	}))
 	defer big.Close()

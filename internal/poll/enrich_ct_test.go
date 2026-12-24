@@ -20,6 +20,7 @@ func TestFetchHTMLRejectsNonHTML(t *testing.T) {
 		{"application/xhtml+xml", page, true},
 		{"", "%PDF-1.5\n\x00\x01binary", false},
 		{"", page, true},
+		{"text/html; =bad", page, false},
 	}
 	for _, c := range cases {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
