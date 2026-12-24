@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-23
+
 ### Fixed
 
 - **Binary garbage as the article body for link-only items that point to
