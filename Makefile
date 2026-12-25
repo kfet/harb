@@ -47,7 +47,12 @@ all:
 
 # Internal aggregate target — every prereq is independent and self-
 # contained, so `make -j` can fan them out.
-_all: build build-matrix fmt vet lint-frontend run-tests e2e check-installsh
+_all: build build-matrix fmt vet lint-frontend run-tests e2e check-installsh check-infra
+
+# This repo is public: fail if a tracked file names private infrastructure.
+.PHONY: check-infra
+check-infra:
+	$(call RUN,check-infra,./scripts/check-infra.sh)
 
 # Build the harb binary into ./harb. Standalone target so a plain
 # `go build` failure is caught by `make all` without needing the e2e

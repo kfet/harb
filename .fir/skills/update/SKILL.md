@@ -12,14 +12,6 @@ stale.
 > Releasing lives in `.fir/skills/release/SKILL.md` (the kfet stdlib-Go
 > release flow). For multi-host rollouts, repeat this skill per host.
 
-> **Canonical prod host:** `<host>` (Linux/x86_64, systemd **user**
-> units). Prod = `harb.service` (ExecStart `~/.local/bin/harb serve`,
-> `HARB_DATA=~/.local/share/harb`), funnel `/rss` → `127.0.0.1:8088`,
-> backed up by `harb-backup.service`. The path that actually works there
-> is selfupdate (`harb update`) + `systemctl --user restart harb` — see
-> path (a). The dedicated `harb-deploy-test` / `harb-promote-prod`
-> skills wrap that with a verify-before-prod gate.
-
 ## Inputs
 
 Confirm with the user before acting:

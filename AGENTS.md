@@ -151,6 +151,10 @@ a `tokens.json` file (small, easy to inspect).
 - **Go 1.25+.** (Raised from 1.22 when `golang.org/x/net` was bumped to
   v0.55.0 to clear html-parser CVEs under the feed HTML sanitizer; that
   release's go directive is 1.25.)
+- **This repo is public.** Host names, tailnet names, private domains and
+  IPs do not belong in files or commit messages; use placeholders such as
+  `<host>`. `make check-infra` checks tracked files. Runbooks for a
+  specific host live outside this repo.
 - **No global state.** No `init()` registries. Constructor returns a
   `*Server` value; HTTP handlers are methods on it.
 - **Tests run real polling against real local HTTP servers** spun up

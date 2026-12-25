@@ -10,10 +10,7 @@ listens on loopback (or `0.0.0.0` on a chosen port); funnel terminates
 TLS and forwards. Storage is plain files under a data dir.
 
 > **This is the from-scratch provisioning runbook** (new host, first
-> install). For upgrading an already-deployed host use `update`; for the
-> current prod host (`<host>`) use the `harb-deploy-test` →
-> `harb-promote-prod` pair. Prod today is `<host>` (Linux, systemd
-> user unit `harb.service`, funnel `/rss` → `127.0.0.1:8088`).
+> install). For upgrading an already-deployed host use `update`.
 
 The flow is **test-then-prod**: install the binary, start a *test*
 service on an alternate port + scratch data dir, smoke-test it through
@@ -46,7 +43,7 @@ real subscriptions DB.
 
 ### 1. Ship the binary
 
-**Linux (typical: Pi, VPS box):**
+**Linux (typical: Pi, VPS):**
 
 ```bash
 ssh <host> 'curl -fsSL https://raw.githubusercontent.com/kfet/harb/main/install.sh | sh'
