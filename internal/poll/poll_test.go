@@ -279,18 +279,91 @@ func TestPollServerError(t *testing.T) {
 	if st.ErrorCount != 1 {
 		t.Fatalf("count=%d", st.ErrorCount)
 	}
-	// Non-429/503 errors do NOT set RetryAfter — the next cycle
+	// The first failure does NOT set RetryAfter — the next cycle
 	// re-tries immediately.
 	if !st.RetryAfter.IsZero() {
-		t.Fatalf("retry-after should be zero on 500: %v", st.RetryAfter)
+		t.Fatalf("retry-after should be zero on first 500: %v", st.RetryAfter)
 	}
-	// Second failure → error count grows (no scheduling change).
+	// Second failure → error count grows and the feed backs off.
 	if _, err := p.Poll(context.Background(), srv.URL); err == nil {
 		t.Fatal("expected error 2")
 	}
 	st2, _ := p.Store.LoadFeedState(store.FeedHash(srv.URL))
 	if st2.ErrorCount != 2 {
 		t.Fatalf("count2=%d", st2.ErrorCount)
+	}
+	if want := st2.LastFetched.Add(firstBackoff); !st2.RetryAfter.Equal(want) {
+		t.Fatalf("retry-after=%v want %v", st2.RetryAfter, want)
+	}
+	if _, err := p.Poll(context.Background(), srv.URL); !errors.Is(err, ErrCooldown) {
+		t.Fatalf("third poll err=%v want ErrCooldown", err)
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	for _, c := range []struct {
+		failures    int
+		limit, want time.Duration
+	}{
+		{0, maxBrokenBackoff, 0},
+		{1, maxBrokenBackoff, 0},
+		{2, maxBrokenBackoff, 5 * time.Minute},
+		{3, maxBrokenBackoff, 10 * time.Minute},
+		{8, maxBrokenBackoff, 320 * time.Minute},
+		{9, maxBrokenBackoff, maxBrokenBackoff},
+		{131939, maxBrokenBackoff, maxBrokenBackoff},
+		{131939, maxTransientBackoff, maxTransientBackoff},
+	} {
+		if got := backoff(c.failures, c.limit); got != c.want {
+			t.Errorf("backoff(%d, %v)=%v want %v", c.failures, c.limit, got, c.want)
+		}
+	}
+}
+
+// A dead feed polled by a minute ticker for a day costs a handful of
+// requests, and one good answer returns it to every-cycle polling.
+func TestPollBrokenFeedBacksOffAndRecovers(t *testing.T) {
+	p, _, _ := newPoller(t)
+	now := time.Date(2026, 5, 26, 12, 0, 0, 0, time.UTC)
+	p.Now = func() time.Time { return now }
+	hits, broken := 0, true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if broken {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, sampleRSS)
+	}))
+	defer srv.Close()
+	for i := 0; i < 24*60; i++ {
+		_, _ = p.Poll(context.Background(), srv.URL)
+		now = now.Add(time.Minute)
+	}
+	if hits < 5 || hits > 15 {
+		t.Fatalf("hits=%d in 24h, want 5..15", hits)
+	}
+	broken = false
+	now = now.Add(maxBrokenBackoff)
+	if _, err := p.Poll(context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := p.Store.LoadFeedState(store.FeedHash(srv.URL))
+	if st.ErrorCount != 0 || !st.RetryAfter.IsZero() {
+		t.Fatalf("not recovered: %+v", st)
+	}
+}
+
+func TestPollCancelledLeavesStateAlone(t *testing.T) {
+	p, _, _ := newPoller(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.Poll(ctx, "http://x.example/"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v want context.Canceled", err)
+	}
+	st, _ := p.Store.LoadFeedState(store.FeedHash("http://x.example/"))
+	if st.ErrorCount != 0 || st.LastError != "" {
+		t.Fatalf("shutdown counted as a feed failure: %+v", st)
 	}
 }
 

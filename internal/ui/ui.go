@@ -841,6 +841,7 @@ func (s *Server) handleFeedAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.OPML.Update(func(op *store.OPML) error {
 		op.Add(store.Feed{XMLURL: u, Title: title, Tags: tags})
+		_ = s.Store.ResetFeedErrors(u) // best-effort: worst case is a delayed first poll
 		return nil
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

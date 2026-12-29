@@ -255,6 +255,7 @@ func (s *Server) handleSubscriptionEdit(w http.ResponseWriter, r *http.Request) 
 			}
 			tags := stripLabels(r.Form["a"])
 			op.Add(store.Feed{XMLURL: url, Title: title, Tags: tags})
+			_ = s.Store.ResetFeedErrors(url) // best-effort: worst case is a delayed first poll
 		case "unsubscribe":
 			op.Remove(url)
 		case "edit":
@@ -297,6 +298,7 @@ func (s *Server) handleQuickAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.OPML.Update(func(op *store.OPML) error {
 		op.Add(store.Feed{XMLURL: url, Title: url})
+		_ = s.Store.ResetFeedErrors(url) // best-effort: worst case is a delayed first poll
 		return nil
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

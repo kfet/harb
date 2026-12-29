@@ -28,7 +28,6 @@ type Outcome string
 const (
 	Success     Outcome = "success"      // 2xx, parsed, entries appended
 	NotModified Outcome = "not-modified" // 304
-	Cooldown    Outcome = "cooldown"     // skipped: in 429/503 window
 	HTTPError   Outcome = "http-error"   // non-2xx (incl. 429/503)
 	FetchError  Outcome = "fetch-error"  // transport failure, no response
 	ParseError  Outcome = "parse-error"  // body fetched but gofeed rejected it

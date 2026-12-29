@@ -1675,3 +1675,23 @@ func TestRequireAuthBadTokenHeader(t *testing.T) {
 		t.Fatalf("valid token carried Google-Bad-Token=%q, want empty", got)
 	}
 }
+
+// Adding a feed again must not inherit the cooldown its old state holds.
+func TestSubscribeClearsOldCooldown(t *testing.T) {
+	for path, body := range map[string]url.Values{
+		"/reader/api/0/subscription/edit":     {"ac": {"subscribe"}, "s": {"feed/https://x/y"}},
+		"/reader/api/0/subscription/quickadd": {"quickadd": {"https://x/y"}},
+	} {
+		s, mux, tok, _, _ := fixture(t)
+		fh := store.FeedHash("https://x/y")
+		if err := s.Store.SaveFeedState(fh, store.FeedState{ErrorCount: 9, RetryAfter: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if w := do(t, mux, "POST", path, tok, body); w.Code != 200 {
+			t.Fatalf("%s: code=%d", path, w.Code)
+		}
+		if st, _ := s.Store.LoadFeedState(fh); st.ErrorCount != 0 || !st.RetryAfter.IsZero() {
+			t.Fatalf("%s: stale state %+v", path, st)
+		}
+	}
+}

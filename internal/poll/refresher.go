@@ -17,7 +17,7 @@
 // fanned out across a BOUNDED worker pool (default 8, override via
 // HARB_POLL_CONCURRENCY or the Concurrency field) — bounded so a
 // 1000-feed OPML can't open 1000 sockets/fds or saturate the uplink at
-// once. Per-feed 429/503 cooldown is honoured inside Poll via the
+// once. Per-feed cooldown (error backoff, 429/503) is honoured inside Poll via the
 // RetryAfter field on FeedState — those feeds are skipped without a
 // network round-trip. Feed ordering within a cycle is not guaranteed;
 // nothing depends on it.

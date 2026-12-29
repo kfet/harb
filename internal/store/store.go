@@ -34,7 +34,7 @@ type Entry struct {
 // Refresh cadence is driven by the pull-side Refresher (one cycle =
 // every feed, sequentially), not by per-feed timers.
 //
-// RetryAfter is set when a feed responds with 429 / 503 + Retry-After;
+// RetryAfter is set when a feed fails repeatedly or answers 429 / 503;
 // the Refresher / Poll skip the feed until time.Now() >= RetryAfter.
 // Zero RetryAfter means no cooldown.
 //
@@ -847,6 +847,21 @@ func (s *Store) SaveFeedState(feedHash string, fs FeedState) error {
 		return err
 	}
 	return atomicWriteFile(filepath.Join(s.Dir, "state", feedHash+".json"), data)
+}
+
+// ResetFeedErrors clears a feed's error count and cooldown so the next
+// cycle polls it at once. Subscribing calls it: state outlives an
+// unsubscribe, and an old failure must not delay a feed added again.
+func (s *Store) ResetFeedErrors(feedURL string) error {
+	fh := FeedHash(feedURL)
+	fs, err := s.LoadFeedState(fh)
+	if err != nil || (fs.ErrorCount == 0 && fs.RetryAfter.IsZero()) {
+		return err
+	}
+	fs.ErrorCount = 0
+	fs.LastError = ""
+	fs.RetryAfter = time.Time{}
+	return s.SaveFeedState(fh, fs)
 }
 
 // AllStates returns a snapshot of in-memory entry states. Mainly for tests.

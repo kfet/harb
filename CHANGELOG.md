@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-28
+
+### Fixed
+
+- **Broken feeds are no longer polled every minute.** Only 429/503 had a
+  cooldown; a feed that returned 404 or did not parse was fetched on every
+  refresh cycle forever. Repeated failures now back off: the first failure
+  retries on the next cycle, then 5 min, doubling up to 6 h (30 min for
+  network errors, so all feeds recover soon after an outage). One good
+  poll clears it. Subscribing to a feed again and `harb poll-once` skip
+  the wait.
+
 ## [0.23.1] - 2026-12-23
 
 ### Fixed

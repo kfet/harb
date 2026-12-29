@@ -1355,3 +1355,23 @@ func TestAppendEntriesConcurrentFeeds(t *testing.T) {
 		}
 	}
 }
+
+func TestResetFeedErrors(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	u := "https://x.example/feed"
+	if err := s.ResetFeedErrors(u); err != nil {
+		t.Fatalf("no state: %v", err)
+	}
+	fh := FeedHash(u)
+	bad := FeedState{URL: u, ETag: "e", ErrorCount: 9, LastError: "http 404", RetryAfter: time.Now().Add(time.Hour)}
+	if err := s.SaveFeedState(fh, bad); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetFeedErrors(u); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.LoadFeedState(fh); got != (FeedState{URL: u, ETag: "e"}) {
+		t.Fatalf("got %+v", got)
+	}
+}

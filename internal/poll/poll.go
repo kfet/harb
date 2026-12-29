@@ -4,10 +4,10 @@
 // per-feed timers — v0.4.18 removed the adaptive scheduler that pinned
 // well-behaved feeds to once-per-24h after a string of 304s. Poll itself
 // is a single-shot operation: one HTTP request, one persist of the
-// updated FeedState. The only per-feed throttle that survives in Poll
-// is RetryAfter, set when a feed returned 429 / 503 with a Retry-After
-// header; subsequent Poll calls within the window return early without
-// touching the network.
+// updated FeedState. The only per-feed throttle in Poll is RetryAfter,
+// set when a feed fails repeatedly (exponential backoff, see backoff) or
+// answers 429 / 503; Poll calls within the window return early without
+// touching the network. Healthy feeds are never throttled.
 package poll
 
 import (
@@ -81,14 +81,16 @@ func New(s *store.Store) *Poller {
 }
 
 // ErrCooldown is returned when Poll is called for a feed whose
-// RetryAfter window has not yet elapsed. No HTTP request is made and
-// no state is mutated.
-var ErrCooldown = errors.New("poll: feed in 429/503 cooldown window")
+// RetryAfter window has not yet elapsed. No HTTP request is made, no
+// state is mutated and nothing is observed (a skip every cycle would only
+// bury the failure that caused it).
+var ErrCooldown = errors.New("poll: feed in cooldown window after errors")
 
 // Poll fetches one feed and returns the number of new entries appended.
 // State (ETag, Last-Modified, LastFetched, ErrorCount, RetryAfter) is
-// persisted regardless of outcome — unless the feed is in a 429/503
-// cooldown, in which case Poll returns (0, ErrCooldown) immediately.
+// persisted regardless of outcome — unless the feed is in cooldown, in
+// which case Poll returns (0, ErrCooldown) immediately, or ctx was
+// cancelled, which says nothing about the feed.
 func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	fh := store.FeedHash(feedURL)
 	st, err := p.Store.LoadFeedState(fh)
@@ -100,7 +102,6 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	}
 	now := p.Now().UTC()
 	if !st.RetryAfter.IsZero() && now.Before(st.RetryAfter) {
-		p.obs().Observe(fh, observe.Observation{Outcome: observe.Cooldown})
 		return 0, ErrCooldown
 	}
 	st.LastFetched = now
@@ -117,7 +118,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 	ua := p.UserAgent
 	if ua == "" {
@@ -135,13 +136,13 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	// override the User-Agent or add headers a feed's CDN demands.
 	if err := chain.ShapeRequest(req, resolve.FeedMeta{URL: feedURL}); err != nil {
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.FetchError, Err: err.Error(), Resolvers: chain.Names()})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 
 	resp, err := p.Client.Do(req)
 	if err != nil {
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.FetchError, Err: err.Error(), Resolvers: chain.Names()})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 	defer resp.Body.Close()
 
@@ -166,6 +167,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 			d = defaultCooldown
 		}
 		st.ErrorCount++
+		d = max(d, backoff(st.ErrorCount, maxBrokenBackoff))
 		err := fmt.Errorf("http %d", resp.StatusCode)
 		st.LastError = err.Error()
 		st.RetryAfter = now.Add(d)
@@ -177,18 +179,18 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	default:
 		err := fmt.Errorf("http %d", resp.StatusCode)
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.HTTPError, Status: resp.StatusCode, Err: err.Error()})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxBrokenBackoff)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, p.MaxBodyBytes+1))
 	if err != nil {
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.FetchError, Status: resp.StatusCode, Err: err.Error()})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 	if int64(len(body)) > p.MaxBodyBytes {
 		err := errors.New("body too large")
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.TooLarge, Status: resp.StatusCode, Bytes: len(body)})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxBrokenBackoff)
 	}
 
 	ct := resp.Header.Get("Content-Type")
@@ -197,7 +199,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	if terr != nil {
 		p.obs().Sample(fh, body)
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.ParseError, Status: resp.StatusCode, ContentType: ct, Bytes: len(body), Err: terr.Error(), Resolvers: chain.Names(), Sample: true})
-		return 0, p.recordErr(fh, &st, terr)
+		return 0, p.recordErr(ctx, fh, &st, terr, maxBrokenBackoff)
 	}
 
 	// gofeed.Parser is not goroutine-safe, so allocate a fresh one
@@ -209,7 +211,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 		// diagnose, and what a new resolver Spec must learn to repair.
 		p.obs().Sample(fh, body)
 		p.obs().Observe(fh, observe.Observation{Outcome: observe.ParseError, Status: resp.StatusCode, ContentType: ct, Bytes: len(body), Err: err.Error(), Resolvers: chain.Names(), Sample: true})
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxBrokenBackoff)
 	}
 
 	entries := make([]store.Entry, 0, len(parsed.Items))
@@ -242,7 +244,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 	// composition only ever grows the sticky set, never flips an item's basis
 	// (see AssignEntryHashesForFeed).
 	if err := p.Store.AssignEntryHashesForFeed(fh, entries); err != nil {
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 
 	// Webflow article-text enrichment: when this feed was synthesised from
@@ -267,7 +269,7 @@ func (p *Poller) Poll(ctx context.Context, feedURL string) (int, error) {
 
 	added, err := p.Store.AppendEntries(fh, entries)
 	if err != nil {
-		return 0, p.recordErr(fh, &st, err)
+		return 0, p.recordErr(ctx, fh, &st, err, maxTransientBackoff)
 	}
 
 	// Success — refresh conditional headers, reset error state.
@@ -316,13 +318,49 @@ func (p *Poller) ResetCooldown(feedURL string) error {
 	return p.Store.SaveFeedState(fh, st)
 }
 
-func (p *Poller) recordErr(fh string, st *store.FeedState, e error) error {
+// recordErr persists a failed poll and schedules the next attempt with
+// backoff, capped at limit. A poll cut short by ctx (shutdown) is not the
+// feed's fault, so it leaves the state alone.
+func (p *Poller) recordErr(ctx context.Context, fh string, st *store.FeedState, e error, limit time.Duration) error {
+	if ctx.Err() != nil {
+		return e
+	}
 	st.ErrorCount++
 	st.LastError = e.Error()
+	st.RetryAfter = time.Time{}
+	if d := backoff(st.ErrorCount, limit); d > 0 {
+		st.RetryAfter = st.LastFetched.Add(d)
+	}
 	if saveErr := p.Store.SaveFeedState(fh, *st); saveErr != nil {
 		return saveErr
 	}
 	return e
+}
+
+const (
+	// firstBackoff is the wait after the second consecutive failure. The
+	// first failure retries on the next cycle, so a blip costs nothing.
+	firstBackoff = 5 * time.Minute
+	// maxBrokenBackoff caps the wait when the server answered but the
+	// feed is broken (HTTP error, unparseable or oversized body).
+	maxBrokenBackoff = 6 * time.Hour
+	// maxTransientBackoff caps the wait for transport and local errors.
+	// It is short because our own uplink going down fails every feed at
+	// once, and they must all recover soon after it returns.
+	maxTransientBackoff = 30 * time.Minute
+)
+
+// backoff returns the wait after the given number of consecutive
+// failures: 0, 5m, 10m, 20m, ... capped at limit.
+func backoff(failures int, limit time.Duration) time.Duration {
+	if failures < 2 {
+		return 0
+	}
+	d := firstBackoff
+	for i := 2; i < failures && d < limit; i++ {
+		d *= 2
+	}
+	return min(d, limit)
 }
 
 // defaultCooldown is applied on 429/503 responses that omit Retry-After.
